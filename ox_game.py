@@ -25,7 +25,7 @@ options = HandLandmarkerOptions(
 )
 
 # =========================================================
-# GAME SETTINGS
+# GAME VARIABLES
 # =========================================================
 
 board = [
@@ -38,16 +38,19 @@ player_turn = True
 game_over = False
 winner = ""
 
-# Easier pinch
-pinch_threshold = 0.075
+# Pinch
+pinch_threshold = 0.045
 pinch_active = False
 
-# Prevent accidental repeated clicks
+# Prevent accidental repeated moves
 last_move_time = 0
 move_cooldown = 0.6
 
+# Computer delay
+computer_move_time = 0
+
 # =========================================================
-# GAME FUNCTIONS
+# CHECK WINNER
 # =========================================================
 
 def check_winner():
@@ -90,21 +93,94 @@ def check_winner():
     return ""
 
 
+# =========================================================
+# SMART COMPUTER MOVE
+# =========================================================
+
 def computer_move():
+
+    # -----------------------------------------------------
+    # 1. TRY TO WIN
+    # -----------------------------------------------------
+
+    for row in range(3):
+        for col in range(3):
+
+            if board[row][col] == "":
+
+                board[row][col] = "O"
+
+                if check_winner() == "O":
+                    return
+
+                board[row][col] = ""
+
+    # -----------------------------------------------------
+    # 2. BLOCK PLAYER
+    # -----------------------------------------------------
+
+    for row in range(3):
+        for col in range(3):
+
+            if board[row][col] == "":
+
+                board[row][col] = "X"
+
+                if check_winner() == "X":
+
+                    board[row][col] = "O"
+                    return
+
+                board[row][col] = ""
+
+    # -----------------------------------------------------
+    # 3. TAKE CENTER
+    # -----------------------------------------------------
+
+    if board[1][1] == "":
+        board[1][1] = "O"
+        return
+
+    # -----------------------------------------------------
+    # 4. TAKE CORNER
+    # -----------------------------------------------------
+
+    corners = [
+        (0, 0),
+        (0, 2),
+        (2, 0),
+        (2, 2)
+    ]
+
+    random.shuffle(corners)
+
+    for row, col in corners:
+
+        if board[row][col] == "":
+            board[row][col] = "O"
+            return
+
+    # -----------------------------------------------------
+    # 5. TAKE ANY EMPTY CELL
+    # -----------------------------------------------------
 
     empty_cells = []
 
     for row in range(3):
         for col in range(3):
+
             if board[row][col] == "":
                 empty_cells.append((row, col))
 
     if empty_cells:
 
         row, col = random.choice(empty_cells)
-
         board[row][col] = "O"
 
+
+# =========================================================
+# RESET GAME
+# =========================================================
 
 def reset_game():
 
@@ -114,6 +190,7 @@ def reset_game():
     global winner
     global pinch_active
     global last_move_time
+    global computer_move_time
 
     board = [
         ["", "", ""],
@@ -124,8 +201,10 @@ def reset_game():
     player_turn = True
     game_over = False
     winner = ""
+
     pinch_active = False
     last_move_time = 0
+    computer_move_time = 0
 
 
 # =========================================================
@@ -139,8 +218,9 @@ if not cap.isOpened():
     print("Could not access webcam.")
     exit()
 
+
 # =========================================================
-# MEDIAPIPE
+# MEDIAPIPE HAND LANDMARKER
 # =========================================================
 
 with HandLandmarker.create_from_options(options) as landmarker:
@@ -148,6 +228,10 @@ with HandLandmarker.create_from_options(options) as landmarker:
     frame_timestamp = 0
 
     while True:
+
+        # -------------------------------------------------
+        # READ CAMERA
+        # -------------------------------------------------
 
         success, frame = cap.read()
 
@@ -162,7 +246,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
         frame_height, frame_width = frame.shape[:2]
 
         # =================================================
-        # BOARD SIZE
+        # BOARD SETTINGS
         # =================================================
 
         board_size = min(
@@ -177,7 +261,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
         cell_size = board_size // 3
 
         # =================================================
-        # DETECT HAND FIRST
+        # MEDIA PIPE INPUT
         # =================================================
 
         rgb_frame = cv2.cvtColor(
@@ -190,6 +274,10 @@ with HandLandmarker.create_from_options(options) as landmarker:
             data=rgb_frame
         )
 
+        # =================================================
+        # HAND DETECTION
+        # =================================================
+
         result = landmarker.detect_for_video(
             mp_image,
             frame_timestamp
@@ -198,7 +286,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
         frame_timestamp += 33
 
         # =================================================
-        # FIND HOVERED CELL
+        # DEFAULT VALUES
         # =================================================
 
         hovered_row = -1
@@ -209,12 +297,16 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
         current_pinch = False
 
+        # =================================================
+        # HAND FOUND
+        # =================================================
+
         if result.hand_landmarks:
 
             hand = result.hand_landmarks[0]
 
             # -------------------------------------------------
-            # DRAW ALL 21 LANDMARKS
+            # DRAW 21 LANDMARKS
             # -------------------------------------------------
 
             for landmark in hand:
@@ -249,7 +341,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 index_tip.y * frame_height
             )
 
-            # Highlight index fingertip
+            # Highlight fingertip
             cv2.circle(
                 frame,
                 (index_x, index_y),
@@ -259,7 +351,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
             )
 
             # -------------------------------------------------
-            # CHECK HOVER
+            # FIND HOVERED CELL
             # -------------------------------------------------
 
             if (
@@ -276,8 +368,18 @@ with HandLandmarker.create_from_options(options) as landmarker:
                     index_y - board_y
                 ) // cell_size
 
+                # Safety check
+                if not (
+                    0 <= hovered_row < 3
+                    and
+                    0 <= hovered_col < 3
+                ):
+
+                    hovered_row = -1
+                    hovered_col = -1
+
             # -------------------------------------------------
-            # PINCH
+            # PINCH DETECTION
             # -------------------------------------------------
 
             thumb_tip = hand[4]
@@ -293,7 +395,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
             )
 
             # -------------------------------------------------
-            # PINCH ACTION
+            # PLAYER MOVE
             # -------------------------------------------------
 
             current_time = time.time()
@@ -311,15 +413,15 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 row = int(hovered_row)
                 col = int(hovered_col)
 
-                # Only empty cells
+                # Only empty cell
                 if board[row][col] == "":
 
-                    # Player X
+                    # Place X
                     board[row][col] = "X"
 
                     last_move_time = current_time
 
-                    # Check player win
+                    # Check player result
                     result_game = check_winner()
 
                     if result_game != "":
@@ -329,27 +431,17 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
                     else:
 
-                        # Computer turn
+                        # Start computer turn
                         player_turn = False
 
-                        computer_move()
-
-                        # Check computer result
-                        result_game = check_winner()
-
-                        if result_game != "":
-
-                            winner = result_game
-                            game_over = True
-
-                        else:
-
-                            player_turn = True
+                        computer_move_time = (
+                            time.time() + 1.5
+                        )
 
                 pinch_active = True
 
             # -------------------------------------------------
-            # RELEASE PINCH
+            # PINCH RELEASE
             # -------------------------------------------------
 
             if not current_pinch:
@@ -357,10 +449,43 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 pinch_active = False
 
         # =================================================
-        # DRAW HOVER HIGHLIGHT
+        # COMPUTER TURN
         # =================================================
 
-        if 0 <= hovered_row < 3 and 0 <= hovered_col < 3:
+        if (
+            not player_turn
+            and not game_over
+            and computer_move_time > 0
+            and time.time() >= computer_move_time
+        ):
+
+            # Computer makes its move
+            computer_move()
+
+            # Check computer result
+            result_game = check_winner()
+
+            if result_game != "":
+
+                winner = result_game
+                game_over = True
+
+            else:
+
+                player_turn = True
+
+            # Reset timer
+            computer_move_time = 0
+
+        # =================================================
+        # HIGHLIGHT CURRENT CELL
+        # =================================================
+
+        if (
+            0 <= hovered_row < 3
+            and
+            0 <= hovered_col < 3
+        ):
 
             highlight_x1 = (
                 board_x
@@ -382,7 +507,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 + cell_size
             )
 
-            # Only highlight empty cell
+            # Highlight only empty cells
             if board[hovered_row][hovered_col] == "":
 
                 overlay = frame.copy()
@@ -469,6 +594,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
                     + cell_size // 2
                 )
 
+                # X
                 if board[row][col] == "X":
 
                     offset = cell_size // 4
@@ -501,6 +627,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
                         6
                     )
 
+                # O
                 elif board[row][col] == "O":
 
                     cv2.circle(
@@ -515,7 +642,50 @@ with HandLandmarker.create_from_options(options) as landmarker:
         # STATUS TEXT
         # =================================================
 
-        if current_pinch:
+        if game_over:
+
+            if winner == "X":
+                message = "YOU WIN!"
+
+            elif winner == "O":
+                message = "COMPUTER WINS!"
+
+            else:
+                message = "DRAW!"
+
+            cv2.putText(
+                frame,
+                message,
+                (20, frame_height - 50),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1,
+                (0, 255, 255),
+                3
+            )
+
+            cv2.putText(
+                frame,
+                "Press R to restart",
+                (20, frame_height - 15),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.6,
+                (255, 255, 255),
+                2
+            )
+
+        elif not player_turn:
+
+            cv2.putText(
+                frame,
+                "COMPUTER THINKING...",
+                (20, frame_height - 20),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (255, 255, 255),
+                2
+            )
+
+        elif current_pinch:
 
             cv2.putText(
                 frame,
@@ -552,57 +722,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
             )
 
         # =================================================
-        # GAME RESULT
-        # =================================================
-
-        if game_over:
-
-            if winner == "X":
-
-                message = "YOU WIN!"
-
-            elif winner == "O":
-
-                message = "COMPUTER WINS!"
-
-            else:
-
-                message = "DRAW!"
-
-            cv2.putText(
-                frame,
-                message,
-                (20, frame_height - 50),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                1,
-                (0, 255, 255),
-                3
-            )
-
-            cv2.putText(
-                frame,
-                "Press R to restart",
-                (20, frame_height - 15),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                (255, 255, 255),
-                2
-            )
-
-        elif player_turn:
-
-            cv2.putText(
-                frame,
-                "YOUR TURN - X",
-                (20, frame_height - 20),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 255, 255),
-                2
-            )
-
-        # =================================================
-        # SHOW
+        # SHOW CAMERA
         # =================================================
 
         cv2.imshow(
@@ -612,11 +732,14 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
         key = cv2.waitKey(1) & 0xFF
 
+        # Q = quit
         if key == ord("q"):
             break
 
+        # R = restart
         if key == ord("r"):
             reset_game()
+
 
 # =========================================================
 # CLEANUP
