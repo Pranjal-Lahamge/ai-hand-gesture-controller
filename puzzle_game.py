@@ -76,7 +76,6 @@ if not cap.isOpened():
 # HELPER FUNCTIONS
 # ============================================================
 
-
 def create_tiles(image):
     """
     Divide the captured square image into 9 equal pieces.
@@ -96,12 +95,17 @@ def create_tiles(image):
             x1 = col * tile_size
             x2 = (col + 1) * tile_size
 
-            tile = image[y1:y2, x1:x2].copy()
+            tile = image[
+                y1:y2,
+                x1:x2
+            ].copy()
 
             tile = cv2.resize(
                 tile,
-                (PUZZLE_SIZE // GRID_SIZE,
-                 PUZZLE_SIZE // GRID_SIZE)
+                (
+                    PUZZLE_SIZE // GRID_SIZE,
+                    PUZZLE_SIZE // GRID_SIZE
+                )
             )
 
             tiles.append(tile)
@@ -109,21 +113,45 @@ def create_tiles(image):
     return tiles
 
 
+# ============================================================
+
 def shuffle_tiles(tiles):
     """
-    Shuffle the puzzle pieces.
+    Shuffle puzzle pieces.
+
+    Keep shuffling until the puzzle is
+    actually different from the solved state.
     """
 
     shuffled = tiles.copy()
 
-    random.shuffle(shuffled)
+    while True:
+
+        random.shuffle(shuffled)
+
+        different = False
+
+        for i in range(len(shuffled)):
+
+            if not np.array_equal(
+                shuffled[i],
+                tiles[i]
+            ):
+
+                different = True
+                break
+
+        if different:
+            break
 
     return shuffled
 
 
+# ============================================================
+
 def draw_puzzle(canvas, tiles):
     """
-    Draw the 3x3 puzzle on the canvas.
+    Draw the 3x3 puzzle.
     """
 
     tile_size = PUZZLE_SIZE // GRID_SIZE
@@ -144,16 +172,26 @@ def draw_puzzle(canvas, tiles):
         # Tile border
         cv2.rectangle(
             canvas,
+
             (x, y),
-            (x + tile_size, y + tile_size),
+
+            (
+                x + tile_size,
+                y + tile_size
+            ),
+
             (255, 255, 255),
+
             2
         )
 
 
+# ============================================================
+
 def get_tile_from_position(x, y):
     """
-    Convert puzzle coordinates into a tile number.
+    Convert puzzle coordinates
+    into a tile number.
     """
 
     if x < 0 or x >= PUZZLE_SIZE:
@@ -172,10 +210,16 @@ def get_tile_from_position(x, y):
     return index
 
 
+# ============================================================
+
 def is_solved(tiles, original_tiles):
     """
-    Check whether all pieces are back in their original positions.
+    Check whether every piece is in
+    its original position.
     """
+
+    if tiles is None or original_tiles is None:
+        return False
 
     for i in range(len(tiles)):
 
@@ -183,18 +227,23 @@ def is_solved(tiles, original_tiles):
             tiles[i],
             original_tiles[i]
         ):
+
             return False
 
     return True
 
 
+# ============================================================
+
 def distance_between_points(p1, p2):
     """
-    Calculate distance between two MediaPipe points.
+    Calculate distance between two
+    MediaPipe landmark points.
     """
 
     return math.sqrt(
-        (p1.x - p2.x) ** 2 +
+        (p1.x - p2.x) ** 2
+        +
         (p1.y - p2.y) ** 2
     )
 
@@ -217,6 +266,10 @@ last_pinch_time = 0
 
 message = "Press C to capture"
 
+# NEW:
+# True when puzzle has been completed
+game_finished = False
+
 
 # ============================================================
 # MEDIAPIPE
@@ -228,9 +281,9 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
     while True:
 
-        # ----------------------------------------------------
+        # ====================================================
         # READ CAMERA
-        # ----------------------------------------------------
+        # ====================================================
 
         success, frame = cap.read()
 
@@ -244,25 +297,26 @@ with HandLandmarker.create_from_options(options) as landmarker:
         # Mirror camera
         frame = cv2.flip(frame, 1)
 
-
         camera_height, camera_width = frame.shape[:2]
 
 
-        # ----------------------------------------------------
-        # CREATE CAMERA DISPLAY
-        # ----------------------------------------------------
+        # ====================================================
+        # CAMERA DISPLAY
+        # ====================================================
 
         camera_display = cv2.resize(
             frame,
-            (CAMERA_WIDTH, CAMERA_HEIGHT)
+            (
+                CAMERA_WIDTH,
+                CAMERA_HEIGHT
+            )
         )
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # CAPTURE AREA
-        # ----------------------------------------------------
+        # ====================================================
 
-        # Square capture area in the middle of camera
         capture_size = min(
             camera_width,
             camera_height
@@ -276,12 +330,16 @@ with HandLandmarker.create_from_options(options) as landmarker:
             camera_height - capture_size
         ) // 2
 
-        capture_x2 = capture_x1 + capture_size
+        capture_x2 = (
+            capture_x1 + capture_size
+        )
 
-        capture_y2 = capture_y1 + capture_size
+        capture_y2 = (
+            capture_y1 + capture_size
+        )
 
 
-        # Draw capture box on camera
+        # Draw capture box
         cv2.rectangle(
             camera_display,
 
@@ -319,15 +377,14 @@ with HandLandmarker.create_from_options(options) as landmarker:
         )
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # MEDIAPIPE IMAGE
-        # ----------------------------------------------------
+        # ====================================================
 
         rgb_frame = cv2.cvtColor(
             frame,
             cv2.COLOR_BGR2RGB
         )
-
 
         mp_image = mp.Image(
             image_format=mp.ImageFormat.SRGB,
@@ -335,9 +392,9 @@ with HandLandmarker.create_from_options(options) as landmarker:
         )
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # HAND DETECTION
-        # ----------------------------------------------------
+        # ====================================================
 
         result = landmarker.detect_for_video(
             mp_image,
@@ -352,15 +409,16 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
         pinch_active = False
 
+        hovered_tile = None
 
-        # ----------------------------------------------------
+
+        # ====================================================
         # HAND FOUND
-        # ----------------------------------------------------
+        # ====================================================
 
         if result.hand_landmarks:
 
             hand = result.hand_landmarks[0]
-
 
             # Index finger
             index_tip = hand[8]
@@ -369,7 +427,10 @@ with HandLandmarker.create_from_options(options) as landmarker:
             thumb_tip = hand[4]
 
 
-            # Camera coordinates
+            # ------------------------------------------------
+            # CAMERA COORDINATES
+            # ------------------------------------------------
+
             fingertip_x = int(
                 index_tip.x * camera_width
             )
@@ -394,7 +455,6 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 * CAMERA_HEIGHT
                 / camera_height
             )
-
 
             cv2.circle(
                 camera_display,
@@ -421,19 +481,21 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 index_tip
             )
 
-
             if pinch_distance < PINCH_THRESHOLD:
 
                 pinch_active = True
 
 
-            # ------------------------------------------------
-            # MAP CAMERA POSITION TO PUZZLE
-            # ------------------------------------------------
+            # =================================================
+            # ONLY CONTROL PUZZLE IF GAME IS NOT FINISHED
+            # =================================================
 
-            if puzzle_started:
+            if puzzle_started and not game_finished:
 
-                # Normalize fingertip position
+                # ---------------------------------------------
+                # MAP CAMERA POSITION TO PUZZLE
+                # ---------------------------------------------
+
                 normalized_x = (
                     fingertip_x - capture_x1
                 ) / capture_size
@@ -443,7 +505,6 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 ) / capture_size
 
 
-                # Convert to puzzle coordinates
                 puzzle_x = int(
                     normalized_x * PUZZLE_SIZE
                 )
@@ -453,9 +514,9 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 )
 
 
-                # ------------------------------------------------
-                # FIND TILE
-                # ------------------------------------------------
+                # ---------------------------------------------
+                # FIND HOVERED TILE
+                # ---------------------------------------------
 
                 hovered_tile = get_tile_from_position(
                     puzzle_x,
@@ -463,101 +524,44 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 )
 
 
-                # ------------------------------------------------
-                # SHOW CURSOR ON PUZZLE
-                # ------------------------------------------------
-
-                if hovered_tile is not None:
-
-                    tile_size = (
-                        PUZZLE_SIZE // GRID_SIZE
-                    )
-
-                    row = (
-                        hovered_tile // GRID_SIZE
-                    )
-
-                    col = (
-                        hovered_tile % GRID_SIZE
-                    )
-
-                    x1 = col * tile_size
-                    y1 = row * tile_size
-
-                    x2 = x1 + tile_size
-                    y2 = y1 + tile_size
-
-
-                    cv2.rectangle(
-                        puzzle_canvas,
-                        (x1, y1),
-                        (x2, y2),
-
-                        (0, 255, 255),
-
-                        5
-                    )
-
-
-                    # Show cursor
-                    cv2.circle(
-                        puzzle_canvas,
-
-                        (
-                            max(
-                                0,
-                                min(
-                                    PUZZLE_SIZE - 1,
-                                    puzzle_x
-                                )
-                            ),
-
-                            max(
-                                0,
-                                min(
-                                    PUZZLE_SIZE - 1,
-                                    puzzle_y
-                                )
-                            )
-                        ),
-
-                        8,
-
-                        (0, 255, 0),
-
-                        -1
-                    )
-
-
-                # ------------------------------------------------
+                # ---------------------------------------------
                 # PINCH ACTION
-                # ------------------------------------------------
+                # ---------------------------------------------
 
                 current_time = time.time()
-
 
                 if pinch_active:
 
                     if (
-                        current_time - last_pinch_time
+                        current_time
+                        - last_pinch_time
                         > PINCH_COOLDOWN
                     ):
 
                         if hovered_tile is not None:
 
-                            # First pinch
+                            # =================================
+                            # FIRST PINCH
+                            # =================================
+
                             if selected_tile is None:
 
                                 selected_tile = hovered_tile
 
                                 message = (
-                                    "Selected! Move to another piece"
+                                    "Selected! "
+                                    "Move to another piece."
                                 )
 
-                                last_pinch_time = current_time
+                                last_pinch_time = (
+                                    current_time
+                                )
 
 
-                            # Second pinch
+                            # =================================
+                            # SECOND PINCH
+                            # =================================
+
                             else:
 
                                 if (
@@ -580,19 +584,40 @@ with HandLandmarker.create_from_options(options) as landmarker:
                                         ]
                                     )
 
-
-                                    message = "Pieces swapped!"
+                                    message = (
+                                        "Pieces swapped!"
+                                    )
 
                                 else:
 
                                     message = (
-                                        "Same piece selected"
+                                        "Same piece selected."
                                     )
 
 
                                 selected_tile = None
 
-                                last_pinch_time = current_time
+                                last_pinch_time = (
+                                    current_time
+                                )
+
+
+                                # =================================
+                                # CHECK SOLVED IMMEDIATELY
+                                # =================================
+
+                                if is_solved(
+                                    tiles,
+                                    original_tiles
+                                ):
+
+                                    game_finished = True
+
+                                    message = (
+                                        "PUZZLE SOLVED!"
+                                    )
+
+                                    selected_tile = None
 
 
         # ====================================================
@@ -609,9 +634,9 @@ with HandLandmarker.create_from_options(options) as landmarker:
         )
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # DRAW PUZZLE
-        # ----------------------------------------------------
+        # ====================================================
 
         if puzzle_started:
 
@@ -621,22 +646,28 @@ with HandLandmarker.create_from_options(options) as landmarker:
             )
 
 
-            # ------------------------------------------------
-            # SELECTED TILE HIGHLIGHT
-            # ------------------------------------------------
+            # -----------------------------------------------
+            # HOVERED TILE
+            # -----------------------------------------------
 
-            if selected_tile is not None:
+            if (
+                hovered_tile is not None
+                and not game_finished
+            ):
 
                 tile_size = (
-                    PUZZLE_SIZE // GRID_SIZE
+                    PUZZLE_SIZE
+                    // GRID_SIZE
                 )
 
                 row = (
-                    selected_tile // GRID_SIZE
+                    hovered_tile
+                    // GRID_SIZE
                 )
 
                 col = (
-                    selected_tile % GRID_SIZE
+                    hovered_tile
+                    % GRID_SIZE
                 )
 
                 x1 = col * tile_size
@@ -645,6 +676,45 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 x2 = x1 + tile_size
                 y2 = y1 + tile_size
 
+                cv2.rectangle(
+                    puzzle_canvas,
+
+                    (x1, y1),
+
+                    (x2, y2),
+
+                    (0, 255, 255),
+
+                    5
+                )
+
+
+            # -----------------------------------------------
+            # SELECTED TILE
+            # -----------------------------------------------
+
+            if selected_tile is not None:
+
+                tile_size = (
+                    PUZZLE_SIZE
+                    // GRID_SIZE
+                )
+
+                row = (
+                    selected_tile
+                    // GRID_SIZE
+                )
+
+                col = (
+                    selected_tile
+                    % GRID_SIZE
+                )
+
+                x1 = col * tile_size
+                y1 = row * tile_size
+
+                x2 = x1 + tile_size
+                y2 = y1 + tile_size
 
                 cv2.rectangle(
                     puzzle_canvas,
@@ -666,7 +736,10 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
                 "PRESS C TO CAPTURE",
 
-                (120, PUZZLE_SIZE // 2),
+                (
+                    120,
+                    PUZZLE_SIZE // 2
+                ),
 
                 cv2.FONT_HERSHEY_SIMPLEX,
 
@@ -683,9 +756,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
         # ====================================================
 
         reference_width = 180
-
         reference_height = 180
-
 
         if captured_image is not None:
 
@@ -719,11 +790,8 @@ with HandLandmarker.create_from_options(options) as landmarker:
             + 40
         )
 
-        window_height = max(
-            PUZZLE_SIZE,
-            CAMERA_HEIGHT + 240
-        )
-
+        # Extra room for status and buttons
+        window_height = PUZZLE_SIZE + 130
 
         window = np.zeros(
             (
@@ -735,9 +803,9 @@ with HandLandmarker.create_from_options(options) as landmarker:
         )
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # PUT PUZZLE
-        # ----------------------------------------------------
+        # ====================================================
 
         window[
             0:PUZZLE_SIZE,
@@ -745,14 +813,12 @@ with HandLandmarker.create_from_options(options) as landmarker:
         ] = puzzle_canvas
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # PUT CAMERA
-        # ----------------------------------------------------
+        # ====================================================
 
         camera_x = PUZZLE_SIZE + 20
-
         camera_y = 20
-
 
         window[
             camera_y:
@@ -784,9 +850,9 @@ with HandLandmarker.create_from_options(options) as landmarker:
         )
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # REFERENCE IMAGE
-        # ----------------------------------------------------
+        # ====================================================
 
         reference_x = PUZZLE_SIZE + 20
 
@@ -849,9 +915,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
         # INSTRUCTIONS
         # ====================================================
 
-        instruction_x = (
-            PUZZLE_SIZE + 220
-        )
+        instruction_x = PUZZLE_SIZE + 220
 
         instruction_y = (
             camera_y
@@ -883,7 +947,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
         cv2.putText(
             window,
 
-            "R = Shuffle",
+            "R = Restart",
 
             (
                 instruction_x,
@@ -941,42 +1005,12 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
 
         # ====================================================
-        # STATUS MESSAGE
+        # STATUS
         # ====================================================
 
-        cv2.putText(
-            window,
+        if game_finished:
 
-            message,
-
-            (
-                20,
-                PUZZLE_SIZE + 35
-            ),
-
-            cv2.FONT_HERSHEY_SIMPLEX,
-
-            0.8,
-
-            (0, 255, 255),
-
-            2
-        )
-
-
-        # ====================================================
-        # SOLVED CHECK
-        # ====================================================
-
-        if (
-            puzzle_started
-            and selected_tile is None
-            and is_solved(
-                tiles,
-                original_tiles
-            )
-        ):
-
+            # Big success message
             cv2.putText(
                 window,
 
@@ -984,7 +1018,7 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
                 (
                     20,
-                    PUZZLE_SIZE + 75
+                    PUZZLE_SIZE + 45
                 ),
 
                 cv2.FONT_HERSHEY_SIMPLEX,
@@ -994,6 +1028,65 @@ with HandLandmarker.create_from_options(options) as landmarker:
                 (0, 255, 0),
 
                 3
+            )
+
+            cv2.putText(
+                window,
+
+                "R = Restart    Q = Quit",
+
+                (
+                    20,
+                    PUZZLE_SIZE + 90
+                ),
+
+                cv2.FONT_HERSHEY_SIMPLEX,
+
+                0.8,
+
+                (255, 255, 255),
+
+                2
+            )
+
+        else:
+
+            cv2.putText(
+                window,
+
+                message,
+
+                (
+                    20,
+                    PUZZLE_SIZE + 45
+                ),
+
+                cv2.FONT_HERSHEY_SIMPLEX,
+
+                0.8,
+
+                (0, 255, 255),
+
+                2
+            )
+
+            cv2.putText(
+                window,
+
+                "R = Restart    Q = Quit",
+
+                (
+                    20,
+                    PUZZLE_SIZE + 90
+                ),
+
+                cv2.FONT_HERSHEY_SIMPLEX,
+
+                0.8,
+
+                (255, 255, 255),
+
+                2
             )
 
 
@@ -1014,18 +1107,18 @@ with HandLandmarker.create_from_options(options) as landmarker:
         key = cv2.waitKey(1) & 0xFF
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # Q = QUIT
-        # ----------------------------------------------------
+        # ====================================================
 
         if key == ord("q"):
 
             break
 
 
-        # ----------------------------------------------------
+        # ====================================================
         # C = CAPTURE
-        # ----------------------------------------------------
+        # ====================================================
 
         if key == ord("c"):
 
@@ -1035,7 +1128,6 @@ with HandLandmarker.create_from_options(options) as landmarker:
             ].copy()
 
 
-            # Make absolutely square
             captured_image = cv2.resize(
                 captured_image,
                 (
@@ -1045,13 +1137,13 @@ with HandLandmarker.create_from_options(options) as landmarker:
             )
 
 
-            # Create puzzle pieces
+            # Create original pieces
             original_tiles = create_tiles(
                 captured_image
             )
 
 
-            # Shuffle
+            # Create shuffled puzzle
             tiles = shuffle_tiles(
                 original_tiles
             )
@@ -1061,14 +1153,18 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
             selected_tile = None
 
+            game_finished = False
+
+            last_pinch_time = time.time()
+
             message = (
                 "Puzzle created! Pinch a piece."
             )
 
 
-        # ----------------------------------------------------
-        # R = SHUFFLE
-        # ----------------------------------------------------
+        # ====================================================
+        # R = RESTART
+        # ====================================================
 
         if key == ord("r"):
 
@@ -1080,8 +1176,13 @@ with HandLandmarker.create_from_options(options) as landmarker:
 
                 selected_tile = None
 
+                game_finished = False
+
+                last_pinch_time = time.time()
+
                 message = (
-                    "Puzzle shuffled!"
+                    "Puzzle restarted! "
+                    "Pinch a piece."
                 )
 
 
